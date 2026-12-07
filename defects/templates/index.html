@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>НПС Сборка</title>
+    
+    <!-- Handsontable CSS -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/handsontable/dist/handsontable.full.min.css" />
+    <!-- Dropzone CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/dropzone@5/dist/min/dropzone.min.css" />
+    <!-- PhotoSwipe CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/photoswipe@5/dist/photoswipe.css" />
+    
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
+        .container { max-width: 100%; overflow-x: auto; }
+        #hot-table { width: 100%; height: 600px; overflow: auto; }
+        
+        /* Стили для миниатюр в таблице */
+        .thumb-container { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; height: 100%; }
+        .thumb-container img { width: 30px; height: 30px; object-fit: cover; border-radius: 3px; cursor: pointer; border: 1px solid #ddd; }
+        .thumb-container .upload-btn { 
+            width: 30px; height: 30px; border: 1px dashed #999; border-radius: 3px; 
+            display: flex; align-items: center; justify-content: center; 
+            cursor: pointer; font-size: 18px; color: #666; background: #fff;
+        }
+        
+        /* Стили для Dropzone (модальное окно) */
+        .dropzone-modal {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.5); z-index: 1000;
+            justify-content: center; align-items: center;
+        }
+        .dropzone-modal.active { display: flex; }
+        .dropzone-content {
+            background: #fff; padding: 20px; border-radius: 8px;
+            max-width: 500px; width: 90%;
+        }
+        .dropzone {
+            border: 2px dashed #ccc; border-radius: 5px; min-height: 150px;
+            display: flex; align-items: center; justify-content: center;
+            cursor: pointer; background: #fafafa;
+        }
+        .dropzone:hover { border-color: #666; }
+        
+        /* Адаптивность для мобильных */
+        @media (max-width: 768px) {
+            #hot-table { height: 400px; }
+            body { margin: 10px; }
+        }
+        
+        .toolbar { margin-bottom: 15px; display: flex; gap: 10px; flex-wrap: wrap; }
+        .btn { padding: 8px 16px; background: #007bff; color: #fff; border: none; border-radius: 4px; cursor: pointer; text-decoration: none; font-size: 14px; }
+        .btn:hover { background: #0056b3; }
+        .btn-success { background: #28a745; }
+        .btn-success:hover { background: #1e7e34; }
+    </style>
+</head>
+<body>
+
+<div class="toolbar">
+    <a href="{% url 'export_excel' %}" class="btn btn-success">📥 Экспорт в XLSX</a>
+    <button class="btn" onclick="location.reload()">🔄 Обновить</button>
+</div>
+
+<div class="container">
+    <div id="hot-table"></div>
+</div>
+
+<!-- Модальное окно для загрузки фото -->
+<div class="dropzone-modal" id="uploadModal">
+    <div class="dropzone-content">
+        <h3>Загрузка фото для дефекта <span id="upload-defect-id"></span></h3>
+        <form action="" method="post" class="dropzone" id="myDropzone"></form>
+        <button class="btn" style="margin-top: 15px; background: #6c757d;" onclick="closeUploadModal()">Закрыть</button>
+    </div>
+</div>
+
+<!-- PhotoSwipe контейнер -->
+<div class="pswp" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="pswp__bg"></div>
+    <div class="pswp__scroll-wrap">
+        <div class="pswp__container">
+            <div class="pswp__item"></div>
+            <div class="pswp__item"></div>
+            <div class="pswp__item"></div>
+        </div>
+        <div class="pswp__ui pswp__ui--hidden">
+            <div class="pswp__top-bar">
+                <div class="pswp__counter"></div>
+                <button class="pswp__button pswp__button--close" title="Закрыть"></button>
+                <button class="pswp__button pswp__button--arrow--left" title="Назад"></button>
+                <button class="pswp__button pswp__button--arrow--right" title="Вперед"></button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Скрипты -->
+<script src="https://cdn.jsdelivr.net/npm/handsontable/dist/handsontable.full.min.js"></script>
+<script src="https://unpkg.com/dropzone@5/dist/min/dropzone.min.js"></script>
+<script type="module">
+    import PhotoSwipeLightbox from 'https://unpkg.com/photoswipe@5/dist/photoswipe-lightbox.esm.js';
+    
+    // Данные из Django
+    const initialData = {{ defects_json|safe }};
+    let currentDefectIdForUpload = null;
+    let hotInstance = null;
+
+    // Инициализация Handsontable
+    const container = document.getElementById('hot-table');
+    
+    const columns = [
+        { data: 'id', readOnly: true, title: '№' },
+        { data: 'department', title: 'Департамент' },
+        { data: 'defect_type', title: 'Дефект' },
+        { data: 'status', title: 'Статус', type: 'dropdown', source: ['Открыто', 'Закрыто'] },
+        { data: 'line', title: 'Линия' },
+        { data: 'post', title: 'Пост' },
+        { data: 'model_name', title: 'Модель' },
+        { data: 'description', title: 'Описание' },
+        { data: 'counter_measures', title: 'Контр меры' },
+        { data: 'responsible', title: 'Ответственный' },
+        { data: 'first_defect_date', title: 'Дата' },
+        { data: 'total', title: 'Всего', type: 'numeric' },
+        { data: 'prev_week', title: 'Пред. нед.', type: 'numeric' },
+        { data: 'current_week', title: 'Тек. нед.', type: 'numeric', readOnly: true },
+        { 
+            data: 'images', 
+            title: 'Фото',
+            renderer: function(instance, td, row, col, prop, value) {
+                td.innerHTML = '';
+                const container = document.createElement('div');
+                container.className = 'thumb-container';
+                
+                if (value && value.length > 0) {
+                    value.forEach((img, idx) => {
+                        const thumb = document.createElement('img');
+                        thumb.src = img.url;
+                        thumb.onclick = (e) => {
+                            e.stopPropagation();
+                            openLightbox(row, idx);
+                        };
+                        container.appendChild(thumb);
+                    });
+                }
+                
+                // Кнопка добавления
+                const btn = document.createElement('div');
+                btn.className = 'upload-btn';
+                btn.textContent = '+';
+                btn.onclick = (e) => {
+                    e.stopPropagation();
+                    const defectId = instance.getDataAtRowProp(row, 'id');
+                    openUploadModal(defectId);
+                };
+                container.appendChild(btn);
+                
+                td.appendChild(container);
+            }
+        }
+    ];
+
+    hotInstance = new Handsontable(container, {
+        data: initialData,
+        columns: columns,
+        colHeaders: columns.map(c => c.title),
+        rowHeaders: true,
+        filters: true,
+        dropdownMenu: ['filter_by_condition', 'filter_by_value', 'filter_action_bar'],
+        licenseKey: 'non-commercial-and-evaluation',
+        width: '100%',
+        height: 600,
+        afterChange: function(changes, source) {
+            if (source === 'loadData') return;
+            
+            changes.forEach(([row, prop, oldVal, newVal]) => {
+                if (oldVal === newVal) return;
+                
+                const rowData = this.getSourceDataAtRow(row);
+                const defectId = rowData.id;
+                
+                // Если поле - images, не отправляем
+                if (prop === 'images') return;
+                
+                fetch('/api/update-cell/', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': getCookie('csrftoken')
+                    },
+                    body: JSON.stringify({
+                        id: defectId,
+                        field: prop,
+                        value: newVal
+                    })
+                }).then(res => res.json()).then(data => {
+                    if (data.status !== 'ok') {
+                        console.error('Ошибка сохранения', data);
+                    }
+                }).catch(err => console.error(err));
+            });
+        }
+    });
+
+    // Функции для загрузки фото
+    function openUploadModal(defectId) {
+        currentDefectIdForUpload = defectId;
+        document.getElementById('upload-defect-id').textContent = defectId;
+        document.getElementById('uploadModal').classList.add('active');
+        
+        // Инициализируем Dropzone, если еще не создан
+        if (!window.myDropzone) {
+            const form = document.getElementById('myDropzone');
+            form.action = `/api/upload-images/${defectId}/`;
+            
+            window.myDropzone = new Dropzone(form, {
+                paramName: 'file',
+                maxFilesize: 10,
+                acceptedFiles: 'image/*',
+                dictDefaultMessage: 'Перетащите фото сюда или нажмите',
+                init: function() {
+                    this.on('success', function(file, response) {
+                        // Обновляем данные в таблице
+                        const rowIndex = hotInstance.getSourceData().findIndex(r => r.id === defectId);
+                        if (rowIndex !== -1 && response.images) {
+                            const currentImages = hotInstance.getDataAtRowProp(rowIndex, 'images') || [];
+                            const newImages = currentImages.concat(response.images);
+                            hotInstance.setDataAtRowProp(rowIndex, 'images', newImages);
+                        }
+                        // Удаляем файл из очереди Dropzone
+                        this.removeFile(file);
+                    });
+                    this.on('error', function(file, message) {
+                        alert('Ошибка загрузки: ' + message);
+                    });
+                }
+            });
+        } else {
+            // Обновляем URL, если модальное окно открыто для другого дефекта
+            window.myDropzone.options.url = `/api/upload-images/${defectId}/`;
+        }
+    }
+
+    function closeUploadModal() {
+        document.getElementById('uploadModal').classList.remove('active');
+        if (window.myDropzone) {
+            window.myDropzone.removeAllFiles(true);
+        }
+    }
+
+    // PhotoSwipe Лайтбокс
+    let lightbox = null;
+    
+    function openLightbox(rowIndex, startIndex) {
+        const rowData = hotInstance.getSourceDataAtRow(rowIndex);
+        const images = rowData.images || [];
+        if (images.length === 0) return;
+        
+        // Подготавливаем dataSource для PhotoSwipe
+        const dataSource = images.map(img => ({
+            src: img.url,
+            width: 1200, // Можно получить реальные размеры, но для простоты ставим заглушку
+            height: 800,
+        }));
+        
+        if (!lightbox) {
+            lightbox = new PhotoSwipeLightbox({
+                dataSource: dataSource,
+                pswpModule: () => import('https://unpkg.com/photoswipe@5/dist/photoswipe.esm.js'),
+                bgOpacity: 0.9,
+                showHideAnimationType: 'zoom'
+            });
+            lightbox.init();
+        } else {
+            // Обновляем dataSource и открываем
+            lightbox.options.dataSource = dataSource;
+        }
+        
+        lightbox.loadAndOpen(startIndex);
+    }
+
+    // Вспомогательная функция для CSRF
+    function getCookie(name) {
+        let cookieValue = null;
+        if (document.cookie && document.cookie !== '') {
+            const cookies = document.cookie.split(';');
+            for (let i = 0; i < cookies.length; i++) {
+                const cookie = cookies[i].trim();
+                if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    }
+</script>
+
+</body>
+</html>

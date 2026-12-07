@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>НПС Сборка (Jspreadsheet CE)</title>
+
+    <link rel="stylesheet" href="https://bossanova.uk/jspreadsheet/v4/jspreadsheet.css" type="text/css" />
+    <link rel="stylesheet" href="https://jsuites.net/v5/jsuites.css" type="text/css" />
+    <link rel="stylesheet" href="https://unpkg.com/dropzone@5/dist/min/dropzone.min.css" />
+    <link rel="stylesheet" href="https://unpkg.com/photoswipe@5/dist/photoswipe.css" />
+
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
+        .container { max-width: 100%; overflow-x: auto; }
+        #spreadsheet { width: 100%; min-height: 600px; }
+
+        .dropzone-modal {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.5); z-index: 1000;
+            justify-content: center; align-items: center;
+        }
+        .dropzone-modal.active { display: flex; }
+        .dropzone-content {
+            background: #fff; padding: 20px; border-radius: 8px;
+            max-width: 500px; width: 90%;
+        }
+        .dropzone {
+            border: 2px dashed #ccc; border-radius: 5px; min-height: 150px;
+            display: flex; align-items: center; justify-content: center;
+            cursor: pointer; background: #fafafa;
+        }
+        .dropzone:hover { border-color: #666; }
+
+        .toolbar { margin-bottom: 15px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+        .btn { padding: 8px 16px; background: #007bff; color: #fff; border: none; border-radius: 4px; cursor: pointer; text-decoration: none; font-size: 14px; }
+        .btn:hover { background: #0056b3; }
+        .btn-success { background: #28a745; }
+        .btn-success:hover { background: #1e7e34; }
+        .btn-warning { background: #ffc107; color: #212529; }
+        .btn-warning:hover { background: #e0a800; }
+        .btn-danger { background: #dc3545; }
+        .btn-danger:hover { background: #b02a37; }
+    </style>
+</head>
+<body>
+
+<div class="toolbar">
+    <a href="{% url 'export_excel' %}" class="btn btn-success">📥 Экспорт в XLSX</a>
+    <button class="btn" onclick="location.reload()">🔄 Обновить</button>
+
+    <!-- Работа со строками -->
+    <button class="btn btn-success" onclick="addRow()">➕ Добавить строку</button>
+    <button class="btn btn-danger" onclick="deleteRow()">🗑 Удалить строку</button>
+
+    <!-- Работа с фото выбранной строки -->
+    <button class="btn btn-warning" onclick="uploadPhotoForSelected()">📷 Загрузить фото для выбранной строки</button>
+    <button class="btn btn-warning" onclick="previewPhotosForSelected()">🔍 Предпросмотр фото</button>
+</div>
+
+<div class="container">
+    <div id="spreadsheet"></div>
+</div>
+
+<!-- Модальное окно загрузки -->
+<div class="dropzone-modal" id="uploadModal">
+    <div class="dropzone-content">
+        <h3>Загрузка фото для дефекта <span id="upload-defect-id"></span></h3>
+        <form action="" method="post" class="dropzone" id="myDropzone"></form>
+        <button class="btn" style="margin-top: 15px; background: #6c757d;" onclick="closeUploadModal()">Закрыть</button>
+    </div>
+</div>
+
+<!-- PhotoSwipe контейнер -->
+<div class="pswp" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="pswp__bg"></div>
+    <div class="pswp__scroll-wrap">
+        <div class="pswp__container">
+            <div class="pswp__item"></div>
+            <div class="pswp__item"></div>
+            <div class="pswp__item"></div>
+        </div>
+        <div class="pswp__ui pswp__ui--hidden">
+            <div class="pswp__top-bar">
+                <div class="pswp__counter"></div>
+                <button class="pswp__button pswp__button--close" title="Закрыть"></button>
+                <button class="pswp__button pswp__button--arrow--left" title="Назад"></button>
+                <button class="pswp__button pswp__button--arrow--right" title="Вперед"></button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://bossanova.uk/jspreadsheet/v4/jspreadsheet.js"></script>
+<script src="https://jsuites.net/v5/jsuites.js"></script>
+<script src="https://unpkg.com/dropzone@5/dist/min/dropzone.min.js"></script>
+
+<script type="module">
+    import PhotoSwipeLightbox from 'https://unpkg.com/photoswipe@5/dist/photoswipe-lightbox.esm.js';
+
+    // ---------------------------------------------------------------
+    // Данные из Django
+    // ---------------------------------------------------------------
+    let rawData = {{ defects_json|safe }};
+
+    let currentDefectIdForUpload = null;
+    let jspreadsheetInstance = null;
+
+    // ---------------------------------------------------------------
+    // Колонки
+    // ---------------------------------------------------------------
+    const columns = [
+        { title: 'Ном',             name: 'problem_numb',     type: 'text',     width: 80  },
+        { title: 'Модель',          name: 'model_name',       type: 'text',     width: 120 },
+        { title: 'Департамент',     name: 'department',       type: 'text',     width: 120 },
+        { title: 'Описание',        name: 'description',      type: 'text',     width: 200 },
+        { title: 'Контр меры',      name: 'counter_measures', type: 'text',     width: 200 },
+        { title: 'Дата внедрения',  name: 'cm_apply_date',    type: 'text',     width: 120 },
+        { title: 'Фото',            name: 'images',           type: 'image',    width: 80  },
+        { title: 'Дефект',          name: 'defect_type',      type: 'text',     width: 100 },
+        { title: 'Статус',          name: 'status',           type: 'dropdown', source: ['Открыто', 'Закрыто'], width: 100 },
+        { title: 'Ответственный',   name: 'responsible',      type: 'text',     width: 120 },
+        { title: 'Всего',           name: 'total',            type: 'numeric',  width: 80  },
+    ];
+
+    const imagesColIndex = columns.findIndex(c => c.name === 'images');
+
+    // ---------------------------------------------------------------
+    // Преобразование rawData -> массив массивов
+    // ---------------------------------------------------------------
+    function rowToValues(row) {
+        return columns.map(col => {
+            if (col.name === 'images') {
+                return (row.images && row.images.length > 0) ? row.images[0].url : '';
+            }
+            return row[col.name] !== undefined ? row[col.name] : '';
+        });
+    }
+
+    const tableData = rawData.map(rowToValues);
+
+    // ---------------------------------------------------------------
+    // Инициализация Jspreadsheet
+    // ---------------------------------------------------------------
+    const container = document.getElementById('spreadsheet');
+
+    jspreadsheetInstance = jspreadsheet(container, {
+        data: tableData,
+        columns: columns,
+        allowInsertColumn: false,
+        allowDeleteColumn: false,
+        allowRenameColumn: false,
+        allowInsertRow: false,   // добавляем через свою кнопку + сервер
+        allowDeleteRow: false,   // удаляем через свою кнопку + сервер
+        rowResize: false,
+        columnResize: true,
+        tableOverflow: true,
+        tableWidth: '100%',
+        tableHeight: '600px',
+
+        onchange: function(instance, cell, col, row, val, label) {
+            const colName = columns[col].name;
+            if (colName === 'images') return;
+
+            const rawRow = rawData[row];
+            if (!rawRow || !rawRow.id) return;
+
+            fetch('/api/update-cell/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCookie('csrftoken')
+                },
+                body: JSON.stringify({
+                    id: rawRow.id,
+                    field: colName,
+                    value: val
+                })
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.status !== 'ok') {
+                    console.error('Ошибка сохранения', data);
+                } else {
+                    // синхронизируем rawData
+                    rawRow[colName] = val;
+                }
+            })
+            .catch(err => console.error(err));
+        }
+    });
+
+    // ---------------------------------------------------------------
+    // Выбор строки
+    // ---------------------------------------------------------------
+    function getSelectedRow() {
+        const selection = jspreadsheetInstance.getSelectedRows();
+        if (selection && selection.length > 0) {
+            return selection[0];
+        }
+        return null;
+    }
+
+    // ---------------------------------------------------------------
+    // Добавление строки
+    // ---------------------------------------------------------------
+    async function addRow() {
+        try {
+            const res = await fetch('/api/add-row/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCookie('csrftoken')
+                },
+                body: JSON.stringify({})
+            });
+            const data = await res.json();
+
+            if (data.status !== 'ok') {
+                alert('Ошибка: ' + (data.message || 'не удалось создать строку'));
+                return;
+            }
+
+            const row = data.row;
+            rawData.push(row);
+            jspreadsheetInstance.insertRow(rowToValues(row), rawData.length - 1);
+        } catch (err) {
+            console.error(err);
+            alert('Ошибка сети при создании строки');
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // Удаление строки
+    // ---------------------------------------------------------------
+    async function deleteRow() {
+        const row = getSelectedRow();
+        if (row === null) {
+            alert('Сначала выберите строку в таблице');
+            return;
+        }
+
+        const rawRow = rawData[row];
+        if (!rawRow || !rawRow.id) return;
+
+        if (!confirm('Удалить выбранную строку?')) return;
+
+        try {
+            const res = await fetch(`/api/delete-row/${rawRow.id}/`, {
+                method: 'DELETE',
+                headers: { 'X-CSRFToken': getCookie('csrftoken') }
+            });
+            const data = await res.json();
+
+            if (data.status === 'ok') {
+                rawData.splice(row, 1);
+                jspreadsheetInstance.deleteRow(row);
+            } else {
+                alert('Ошибка удаления: ' + (data.message || ''));
+            }
+        } catch (err) {
+            console.error(err);
+            alert('Ошибка сети при удалении строки');
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // Загрузка фото для выбранной строки
+    // ---------------------------------------------------------------
+    function uploadPhotoForSelected() {
+        const row = getSelectedRow();
+        if (row === null) {
+            alert('Сначала выберите строку в таблице');
+            return;
+        }
+        const rawRow = rawData[row];
+        if (rawRow && rawRow.id) {
+            openUploadModal(rawRow.id, row);
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // Предпросмотр фото
+    // ---------------------------------------------------------------
+    function previewPhotosForSelected() {
+        const row = getSelectedRow();
+        if (row === null) {
+            alert('Сначала выберите строку в таблице');
+            return;
+        }
+        const rawRow = rawData[row];
+        if (rawRow && rawRow.images && rawRow.images.length > 0) {
+            openLightbox(rawRow.images, 0);
+        } else {
+            alert('У этой строки нет фото');
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // Модальное окно загрузки
+    // ---------------------------------------------------------------
+    function openUploadModal(defectId, rowIndex) {
+        currentDefectIdForUpload = defectId;
+        document.getElementById('upload-defect-id').textContent = defectId;
+        document.getElementById('uploadModal').classList.add('active');
+
+        if (!window.myDropzone) {
+            const form = document.getElementById('myDropzone');
+            form.action = `/api/upload-images/${defectId}/`;
+
+            window.myDropzone = new Dropzone(form, {
+                paramName: 'file',
+                maxFilesize: 10,
+                acceptedFiles: 'image/*',
+                dictDefaultMessage: 'Перетащите фото сюда или нажмите',
+                init: function() {
+                    this.on('success', function(file, response) {
+                        if (response && response.images) {
+                            const targetIndex = rawData.findIndex(r => r.id === currentDefectIdForUpload);
+                            if (targetIndex !== -1) {
+                                rawData[targetIndex].images = (rawData[targetIndex].images || []).concat(response.images);
+                                const firstImg = rawData[targetIndex].images[0];
+                                if (firstImg) {
+                                    jspreadsheetInstance.setValueFromCoords(
+                                        imagesColIndex,
+                                        targetIndex,
+                                        firstImg.url
+                                    );
+                                }
+                            }
+                        }
+                        this.removeFile(file);
+                    });
+                    this.on('error', function(file, message) {
+                        alert('Ошибка загрузки: ' + message);
+                    });
+                }
+            });
+        } else {
+            window.myDropzone.options.url = `/api/upload-images/${defectId}/`;
+        }
+    }
+
+    function closeUploadModal() {
+        document.getElementById('uploadModal').classList.remove('active');
+        if (window.myDropzone) {
+            window.myDropzone.removeAllFiles(true);
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // PhotoSwipe
+    // ---------------------------------------------------------------
+    let lightbox = null;
+
+    function openLightbox(images, startIndex) {
+        if (!images || images.length === 0) return;
+
+        const dataSource = images.map(img => ({
+            src: img.url,
+            width: 1200,
+            height: 800,
+        }));
+
+        if (!lightbox) {
+            lightbox = new PhotoSwipeLightbox({
+                dataSource: dataSource,
+                pswpModule: () => import('https://unpkg.com/photoswipe@5/dist/photoswipe.esm.js'),
+                bgOpacity: 0.9,
+                showHideAnimationType: 'zoom'
+            });
+            lightbox.init();
+        } else {
+            lightbox.options.dataSource = dataSource;
+        }
+
+        lightbox.loadAndOpen(startIndex);
+    }
+
+    // ---------------------------------------------------------------
+    // CSRF
+    // ---------------------------------------------------------------
+    function getCookie(name) {
+        let cookieValue = null;
+        if (document.cookie && document.cookie !== '') {
+            const cookies = document.cookie.split(';');
+            for (let i = 0; i < cookies.length; i++) {
+                const cookie = cookies[i].trim();
+                if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    }
+
+    // Экспорт функций в глобальную область для inline-обработчиков
+    window.addRow = addRow;
+    window.deleteRow = deleteRow;
+    window.uploadPhotoForSelected = uploadPhotoForSelected;
+    window.previewPhotosForSelected = previewPhotosForSelected;
+    window.closeUploadModal = closeUploadModal;
+</script>
+
+</body>
+</html>

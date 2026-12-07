@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+    <title>НПС Сборка — Дефекты</title>
+
+    <!-- Handsontable -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/handsontable/dist/handsontable.full.min.css" />
+    <!-- Dropzone -->
+    <link rel="stylesheet" href="https://unpkg.com/dropzone@5/dist/min/dropzone.min.css" />
+    <!-- PhotoSwipe -->
+    <link rel="stylesheet" href="https://unpkg.com/photoswipe@5/dist/photoswipe.css" />
+
+    <style>
+        :root {
+            --bg: #f5f6f8;
+            --panel: #ffffff;
+            --border: #d9dde3;
+            --primary: #2563eb;
+            --primary-hover: #1d4ed8;
+            --success: #16a34a;
+            --success-hover: #15803d;
+            --danger: #dc2626;
+            --danger-hover: #b91c1c;
+            --muted: #6b7280;
+            --text: #1f2937;
+        }
+
+        * { box-sizing: border-box; }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+            font-size: 14px;
+            -webkit-text-size-adjust: 100%;
+        }
+
+        .app {
+            padding: 16px;
+            max-width: 100%;
+        }
+
+        .app__title {
+            font-size: 20px;
+            font-weight: 600;
+            margin: 0 0 12px;
+        }
+
+        /* ---------- Toolbar ---------- */
+        .toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 12px;
+            background: var(--panel);
+            padding: 10px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 14px;
+            border: 1px solid transparent;
+            border-radius: 6px;
+            background: var(--primary);
+            color: #fff;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            text-decoration: none;
+            line-height: 1;
+            transition: background 0.15s;
+            white-space: nowrap;
+        }
+        .btn:hover { background: var(--primary-hover); }
+        .btn:active { transform: translateY(1px); }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn--success { background: var(--success); }
+        .btn--success:hover { background: var(--success-hover); }
+        .btn--danger { background: var(--danger); }
+        .btn--danger:hover { background: var(--danger-hover); }
+        .btn--ghost {
+            background: transparent;
+            color: var(--text);
+            border-color: var(--border);
+        }
+        .btn--ghost:hover { background: #f3f4f6; }
+
+        /* ---------- Table wrapper ---------- */
+        .table-wrap {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        #hot-table {
+            width: 100%;
+            height: 640px;
+            overflow: auto;
+            font-size: 13px;
+        }
+
+        /* ---------- Thumbnails in cell ---------- */
+        .thumb-container {
+            display: flex;
+            gap: 4px;
+            flex-wrap: wrap;
+            align-items: center;
+            height: 100%;
+            padding: 2px 0;
+        }
+        .thumb-container img {
+            width: 32px;
+            height: 32px;
+            object-fit: cover;
+            border-radius: 4px;
+            cursor: pointer;
+            border: 1px solid var(--border);
+            transition: transform 0.1s;
+        }
+        .thumb-container img:hover { transform: scale(1.08); border-color: var(--primary); }
+        .thumb-container .upload-btn {
+            width: 32px;
+            height: 32px;
+            border: 1px dashed var(--muted);
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 20px;
+            line-height: 1;
+            color: var(--muted);
+            background: #fff;
+            user-select: none;
+            transition: all 0.15s;
+        }
+        .thumb-container .upload-btn:hover {
+            border-color: var(--primary);
+            color: var(--primary);
+            background: #eff6ff;
+        }
+
+        /* ---------- Status badges ---------- */
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 500;
+            line-height: 1.4;
+        }
+        .badge--open { background: #fee2e2; color: #991b1b; }
+        .badge--closed { background: #dcfce7; color: #166534; }
+
+        /* ---------- Modal (upload) ---------- */
+        .modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.55);
+            z-index: 1000;
+            padding: 16px;
+            align-items: center;
+            justify-content: center;
+        }
+        .modal.active { display: flex; }
+
+        .modal__box {
+            background: #fff;
+            border-radius: 12px;
+            padding: 20px;
+            max-width: 520px;
+            width: 100%;
+            max-height: 90vh;
+            overflow-y: auto;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+        }
+        .modal__title {
+            margin: 0 0 4px;
+            font-size: 17px;
+            font-weight: 600;
+        }
+        .modal__subtitle {
+            margin: 0 0 16px;
+            font-size: 13px;
+            color: var(--muted);
+        }
+        .modal__actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 16px;
+            justify-content: flex-end;
+        }
+
+        .dropzone {
+            border: 2px dashed var(--border);
+            border-radius: 8px;
+            min-height: 160px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            background: #fafbfc;
+            padding: 16px;
+            transition: border-color 0.15s;
+        }
+        .dropzone:hover { border-color: var(--primary); }
+        .dropzone .dz-message {
+            text-align: center;
+            color: var(--muted);
+            font-size: 13px;
+        }
+        .dropzone .dz-message b { color: var(--text); }
+
+        /* ---------- Toast ---------- */
+        .toast-stack {
+            position: fixed;
+            top: 16px;
+            right: 16px;
+            z-index: 2000;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            pointer-events: none;
+        }
+        .toast {
+            background: #1f2937;
+            color: #fff;
+            padding: 10px 16px;
+            border-radius: 8px;
+            font-size: 13px;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.2);
+            animation: slideIn 0.2s ease;
+            pointer-events: auto;
+            max-width: 320px;
+        }
+        .toast--success { background: var(--success); }
+        .toast--error { background: var(--danger); }
+        @keyframes slideIn {
+            from { transform: translateX(120%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+
+        /* ---------- Empty state ---------- */
+        .empty-state {
+            text-align: center;
+            padding: 40px 16px;
+            color: var(--muted);
+            font-size: 14px;
+        }
+
+        /* ---------- Mobile ---------- */
+        @media (max-width: 768px) {
+            .app { padding: 8px; }
+            .app__title { font-size: 17px; }
+            .toolbar { padding: 8px; gap: 6px; }
+            .btn { padding: 8px 10px; font-size: 12px; }
+            #hot-table { height: 520px; font-size: 12px; }
+            .thumb-container img,
+            .thumb-container .upload-btn { width: 28px; height: 28px; }
+            .modal__box { padding: 16px; }
+        }
+
+        /* Hide Handsontable's built-in "add row" only if any */
+        .ht_master .wtHider { padding-bottom: 0; }
+    </style>
+</head>
+<body>
+{% csrf_token %}
+<div class="app">
+    <h1 class="app__title">НПС Сборка — Дефекты</h1>
+
+    <div class="toolbar">
+        <button class="btn btn--success" onclick="App.addRow()">
+            ➕ Добавить строку
+        </button>
+        <button class="btn btn--danger" onclick="App.deleteSelected()">
+            🗑 Удалить выбранные
+        </button>
+        <a href="{% url 'export_excel' %}" class="btn">
+            📥 Экспорт в XLSX
+        </a>
+        <button class="btn btn--ghost" onclick="App.reload()">
+            🔄 Обновить
+        </button>
+    </div>
+
+    <div class="table-wrap">
+        <div id="hot-table"></div>
+    </div>
+</div>
+
+<!-- Modal: upload photos -->
+<div class="modal" id="uploadModal">
+    <div class="modal__box">
+        <h3 class="modal__title">Загрузка фото</h3>
+        <p class="modal__subtitle">Дефект №<span id="upload-defect-id">—</span>. Перетащите файлы или нажмите для выбора.</p>
+        <form action="" method="post" class="dropzone" id="myDropzone"></form>
+        <div class="modal__actions">
+            <button class="btn btn--ghost" onclick="App.closeUpload()">Закрыть</button>
+        </div>
+    </div>
+</div>
+
+<!-- PhotoSwipe root -->
+<div class="pswp" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="pswp__bg"></div>
+    <div class="pswp__scroll-wrap">
+        <div class="pswp__container">
+            <div class="pswp__item"></div>
+            <div class="pswp__item"></div>
+            <div class="pswp__item"></div>
+        </div>
+        <div class="pswp__ui pswp__ui--hidden">
+            <div class="pswp__top-bar">
+                <div class="pswp__counter"></div>
+                <button class="pswp__button pswp__button--close" title="Закрыть"></button>
+                <button class="pswp__button pswp__button--zoom" title="Масштаб"></button>
+                <button class="pswp__button pswp__button--arrow--left" title="Назад"></button>
+                <button class="pswp__button pswp__button--arrow--right" title="Вперед"></button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Toast container -->
+<div class="toast-stack" id="toastStack"></div>
+
+<!-- Scripts -->
+<script src="https://cdn.jsdelivr.net/npm/handsontable/dist/handsontable.full.min.js"></script>
+<script src="https://unpkg.com/dropzone@5/dist/min/dropzone.min.js"></script>
+
+<script type="module">
+import PhotoSwipeLightbox from 'https://unpkg.com/photoswipe@5/dist/photoswipe-lightbox.esm.js';
+import PhotoSwipe from 'https://unpkg.com/photoswipe@5/dist/photoswipe.esm.js';
+
+/* ============================================================
+ *  Данные из Django
+ * ============================================================ */
+const INITIAL_DATA = {{ defects_json|safe }};
+
+/* ============================================================
+ *  Утилиты
+ * ============================================================ */
+function getCookie(name) {
+    const match = document.cookie.match(new RegExp('(^|;\\s*)' + name + '=([^;]*)'));
+    return match ? decodeURIComponent(match[2]) : null;
+}
+
+function toast(message, type = 'info') {
+    const stack = document.getElementById('toastStack');
+    const el = document.createElement('div');
+    el.className = 'toast' + (type === 'success' ? ' toast--success' : type === 'error' ? ' toast--error' : '');
+    el.textContent = message;
+    stack.appendChild(el);
+    setTimeout(() => el.remove(), 3500);
+}
+
+async function api(url, options = {}) {
+    const res = await fetch(url, {
+        ...options,
+        headers: {
+            'X-CSRFToken': getCookie('csrftoken') || '',
+            ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+            ...(options.headers || {}),
+        },
+    });
+    if (!res.ok) {
+        let msg = `HTTP ${res.status}`;
+        try { const j = await res.json(); msg = j.message || msg; } catch {}
+        throw new Error(msg);
+    }
+    return res.json();
+}
+
+/* ============================================================
+ *  Конфигурация колонок
+ * ============================================================ */
+const COLUMNS = [
+    { data: 'id', title: '№', readOnly: true, width: 60 },
+    { data: 'department', title: 'Департамент', width: 120 },
+    { data: 'defect_type', title: 'Дефект', width: 100 },
+    {
+        data: 'status', title: 'Статус', width: 110,
+        type: 'dropdown', source: ['Открыто', 'Закрыто'],
+        renderer: function(instance, td, row, col, prop, value) {
+            td.innerHTML = '';
+            const span = document.createElement('span');
+            span.className = 'badge ' + (value === 'Закрыто' ? 'badge--closed' : 'badge--open');
+            span.textContent = value || '—';
+            td.appendChild(span);
+        },
+    },
+    { data: 'line', title: 'Линия', width: 90 },
+    { data: 'post', title: 'Пост', width: 80 },
+    { data: 'model_name', title: 'Модель', width: 100 },
+    { data: 'description', title: 'Описание дефекта', width: 260, wordWrap: true },
+    { data: 'counter_measures', title: 'Контр меры', width: 220, wordWrap: true },
+    { data: 'responsible', title: 'Ответственный', width: 140 },
+    { data: 'first_defect_date', title: 'Дата', width: 130, readOnly: true },
+    { data: 'total', title: 'Всего', width: 70, type: 'numeric' },
+    { data: 'prev_week', title: 'Пред. нед.', width: 90, type: 'numeric' },
+    {
+        data: 'current_week', title: 'Тек. нед.', width: 90, type: 'numeric', readOnly: true,
+    },
+    {
+        data: 'images', title: 'Фото', width: 180,
+        renderer: function(instance, td, row, col, prop, value) {
+            td.innerHTML = '';
+            const wrap = document.createElement('div');
+            wrap.className = 'thumb-container';
+
+            const images = Array.isArray(value) ? value : [];
+            images.forEach((img, idx) => {
+                const thumb = document.createElement('img');
+                thumb.src = img.url;
+                thumb.alt = 'фото';
+                thumb.loading = 'lazy';
+                thumb.onclick = (e) => {
+                    e.stopPropagation();
+                    App.openLightbox(row, idx);
+                };
+                wrap.appendChild(thumb);
+            });
+
+            const btn = document.createElement('div');
+            btn.className = 'upload-btn';
+            btn.textContent = '+';
+            btn.title = 'Добавить фото';
+            btn.onclick = (e) => {
+                e.stopPropagation();
+                const defectId = instance.getDataAtRowProp(row, 'id');
+                if (defectId) App.openUpload(defectId);
+            };
+            wrap.appendChild(btn);
+
+            td.appendChild(wrap);
+        },
+    },
+];
+
+/* ============================================================
+ *  App
+ * ============================================================ */
+const App = (() => {
+    let hot = null;
+    let dropzone = null;
+    let lightbox = null;
+    let currentUploadDefectId = null;
+
+    /* ---------- Инициализация таблицы ---------- */
+    function initTable() {
+        const container = document.getElementById('hot-table');
+
+        hot = new Handsontable(container, {
+            data: INITIAL_DATA,
+            columns: COLUMNS,
+            colHeaders: COLUMNS.map(c => c.title),
+            rowHeaders: true,
+            width: '100%',
+            height: '100%',
+            stretchH: 'all',
+            manualColumnResize: true,
+            manualRowResize: false,
+            wordWrap: true,
+            filters: true,
+            dropdownMenu: ['filter_by_condition', 'filter_by_value', 'filter_action_bar'],
+            contextMenu: ['undo', 'redo'],
+            licenseKey: 'non-commercial-and-evaluation',
+            selectionMode: 'multiple',
+            outsideClickDeselects: false,
+
+            afterChange: (changes, source) => {
+                if (source === 'loadData' || !changes) return;
+                changes.forEach(([row, prop, oldVal, newVal]) => {
+                    if (oldVal === newVal) return;
+                    if (prop === 'images' || prop === 'id') return;
+                    const rowData = hot.getSourceDataAtRow(row);
+                    if (!rowData || !rowData.id) return;
+                    saveCell(rowData.id, prop, newVal);
+                });
+            },
+
+            // Никаких встроенных добавлений/удалений — только через сервер
+            beforeCreateRow: () => false,
+            beforeRemoveRow: () => false,
+        });
+    }
+
+    /* ---------- Сохранение ячейки ---------- */
+    async function saveCell(id, field, value) {
+        try {
+            await api('/api/update-cell/', {
+                method: 'POST',
+                body: JSON.stringify({ id, field, value }),
+            });
+        } catch (e) {
+            toast('Ошибка сохранения: ' + e.message, 'error');
+        }
+    }
+
+    /* ---------- Добавление строки ---------- */
+    async function addRow() {
+        try {
+            const data = await api('/api/add-row/', {
+                method: 'POST',
+                body: JSON.stringify({}),
+            });
+            if (data.status !== 'ok') throw new Error(data.message || 'Ошибка');
+
+            const newRow = data.row;
+            hot.alter('insert_row_below', hot.countRows());
+            const idx = hot.countRows() - 1;
+            Object.keys(newRow).forEach(key => {
+                if (hot.propToCol(key) >= 0) {
+                    hot.setDataAtRowProp(idx, key, newRow[key]);
+                }
+            });
+            hot.selectCell(idx, 1);
+            toast('Строка добавлена', 'success');
+        } catch (e) {
+            toast('Не удалось добавить: ' + e.message, 'error');
+        }
+    }
+
+    /* ---------- Удаление выбранных строк ---------- */
+    async function deleteSelected() {
+        const selected = hot.getSelected();
+        if (!selected || selected.length === 0) {
+            toast('Выделите строки (клик по номеру слева)', 'info');
+            return;
+        }
+
+        const rowSet = new Set();
+        selected.forEach(([startRow, , endRow]) => {
+            for (let r = startRow; r <= endRow; r++) rowSet.add(r);
+        });
+
+        const ids = [...rowSet]
+            .map(r => hot.getSourceDataAtRow(r)?.id)
+            .filter(Boolean);
+
+        if (ids.length === 0) return;
+        if (!confirm(`Удалить ${ids.length} строк(и)? Действие необратимо.`)) return;
+
+        let ok = 0;
+        for (const id of ids) {
+            try {
+                await api(`/api/delete-row/${id}/`, { method: 'DELETE' });
+                ok++;
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
+        [...rowSet].sort((a, b) => b - a).forEach(r => hot.alter('remove_row', r));
+        toast(`Удалено ${ok} из ${ids.length}`, ok === ids.length ? 'success' : 'error');
+    }
+
+    /* ---------- Загрузка фото ---------- */
+    function openUpload(defectId) {
+        currentUploadDefectId = defectId;
+        document.getElementById('upload-defect-id').textContent = defectId;
+        document.getElementById('uploadModal').classList.add('active');
+        ensureDropzone(defectId);
+    }
+
+    function closeUpload() {
+        document.getElementById('uploadModal').classList.remove('active');
+        if (dropzone) dropzone.removeAllFiles(true);
+    }
+
+    function ensureDropzone(defectId) {
+    const url = `/api/upload-images/${defectId}/`;
+    const form = document.getElementById('myDropzone');
+
+    if (!form) {
+        toast('Форма загрузки не найдена', 'error');
+        return;
+    }
+
+    // Если экземпляр уже есть — обновляем URL и вручную вешаем клик
+    if (form.dropzone) {
+        form.dropzone.options.url = url;
+        dropzone = form.dropzone;
+        bindClickToDropzone(form, dropzone);
+        return;
+    }
+
+    try {
+        dropzone = new Dropzone(form, {
+            url,
+            paramName: 'file',
+            maxFilesize: 15,
+            acceptedFiles: 'image/*',
+            addRemoveLinks: true,
+            clickable: true,
+            headers: { 'X-CSRFToken': getCookie('csrftoken') || '' },
+            dictDefaultMessage: '<b>Перетащите фото сюда</b><br>или нажмите для выбора',
+            dictRemoveFile: 'Убрать',
+            init: function () {
+                this.on('success', (file, response) => {
+                    if (typeof response === 'string') { try { response = JSON.parse(response); } catch {} }
+                    if (response.status !== 'ok') {
+                        toast('Сервер: ' + (response.message || 'ошибка'), 'error');
+                        return;
+                    }
+                    const rowIndex = hot.getSourceData().findIndex(r => r.id === currentUploadDefectId);
+                    if (rowIndex !== -1 && response.images) {
+                        const cur = hot.getDataAtRowProp(rowIndex, 'images') || [];
+                        hot.setDataAtRowProp(rowIndex, 'images', cur.concat(response.images));
+                    }
+                    this.removeFile(file);
+                    toast('Фото загружено', 'success');
+                });
+                this.on('error', (file, msg) => {
+                    console.error('[Dropzone]', msg);
+                    toast('Ошибка: ' + (typeof msg === 'string' ? msg : JSON.stringify(msg)), 'error');
+                });
+            },
+        });
+        bindClickToDropzone(form, dropzone);
+    } catch (e) {
+        console.error('[ensureDropzone] failed:', e);
+        toast('Не удалось инициализировать загрузку: ' + e.message, 'error');
+    }
+}
+
+/**
+ * Явно вешает клик на форму, чтобы открыть системный диалог выбора файла.
+ * Нужно из-за особенности Dropzone 5.9.x: clickableElements может остаться пустым,
+ * если форма была скрыта в момент инициализации.
+ */
+function bindClickToDropzone(form, dz) {
+    // Убираем старый обработчик, чтобы не дублировать
+    if (form._clickHandler) {
+        form.removeEventListener('click', form._clickHandler);
+    }
+    form._clickHandler = (e) => {
+        // Не реагируем на клики по уже добавленным превью/кнопкам удаления
+        if (e.target.closest('.dz-preview') || e.target.closest('.dz-remove')) return;
+        // Открываем скрытый input Dropzone
+        const input = dz.hiddenFileInput;
+        if (input) {
+            input.click();
+        } else {
+            // Резервный путь — программный вызов Dropzone
+            dz.hiddenFileInput = document.createElement('input');
+            dz.hiddenFileInput.setAttribute('type', 'file');
+            dz.hiddenFileInput.setAttribute('multiple', 'multiple');
+            dz.hiddenFileInput.setAttribute('accept', 'image/*');
+            dz.hiddenFileInput.style.display = 'none';
+            dz.hiddenFileInput.addEventListener('change', () => {
+                for (const f of dz.hiddenFileInput.files) dz.addFile(f);
+            });
+            document.body.appendChild(dz.hiddenFileInput);
+            dz.hiddenFileInput.click();
+        }
+    };
+    form.addEventListener('click', form._clickHandler);
+}
+
+    /* ---------- Лайтбокс ---------- */
+    function openLightbox(rowIndex, startIndex) {
+        const rowData = hot.getSourceDataAtRow(rowIndex);
+        if (!rowData || !rowData.images || rowData.images.length === 0) return;
+
+        const dataSource = rowData.images.map(img => ({
+            src: img.url,
+            width: 1600,
+            height: 1200,
+            alt: 'Фото дефекта',
+        }));
+
+        if (!lightbox) {
+            lightbox = new PhotoSwipeLightbox({
+                dataSource,
+                pswpModule: () => Promise.resolve(PhotoSwipe),
+                bgOpacity: 0.92,
+                showHideAnimationType: 'zoom',
+            });
+            lightbox.init();
+            lightbox.loadAndOpen(startIndex);
+        } else {
+            lightbox.options.dataSource = dataSource;
+            // Пересоздаём, чтобы применился новый набор картинок
+            lightbox.destroy();
+            lightbox = new PhotoSwipeLightbox({
+                dataSource,
+                pswpModule: () => Promise.resolve(PhotoSwipe),
+                bgOpacity: 0.92,
+                showHideAnimationType: 'zoom',
+            });
+            lightbox.init();
+            lightbox.loadAndOpen(startIndex);
+        }
+    }
+
+    /* ---------- Перезагрузка ---------- */
+    function reload() {
+        location.reload();
+    }
+
+    /* ---------- Публичный API ---------- */
+    return {
+        init() {
+            initTable();
+        },
+        addRow,
+        deleteSelected,
+        openUpload,
+        closeUpload,
+        openLightbox,
+        reload,
+        get hot() { return hot; },
+    };
+})();
+
+/* ============================================================
+ *  Старт
+ * ============================================================ */
+document.addEventListener('DOMContentLoaded', () => App.init());
+window.App = App;
+</script>
+
+</body>
+</html>

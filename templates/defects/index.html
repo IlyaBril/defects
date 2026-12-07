@@ -1,0 +1,1059 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>НПС Сборка (Bootstrap 5, фильтрация, Alt+Enter)</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+
+<style>
+    #defectTable th {
+        height: 48px;
+        vertical-align: middle;
+    }
+    #defectTable td {
+        height: 128px;
+    }
+    #defectTable td img {
+        width: 190px !important;
+        height: 120px !important;
+        object-fit: cover;
+    }
+    #defectTable td textarea {
+        width: 100%;
+        height: 100% !important;
+        min-height: 112px !important;
+        resize: none;
+        overflow-y: auto;
+        border: none;
+        background: transparent;
+        padding: 4px 6px;
+        font-size: 14px;
+        line-height: 1.4;
+        white-space: pre-wrap;
+        word-break: break-word;
+        box-shadow: none !important;
+    }
+    #defectTable td textarea:focus {
+        background: #fff;
+        outline: 2px solid #0d6efd;
+        outline-offset: -2px;
+    }
+
+    /* Поисковая строка в шапке */
+    .filter-row th {
+        height: auto !important;
+        padding: 4px !important;
+        background: #f1f3f5;
+    }
+    .filter-row input,
+    .filter-row select {
+        font-size: 12px;
+        padding: 2px 6px;
+        height: 26px;
+    }
+    .filter-row .btn-filter-clear {
+        font-size: 11px;
+        padding: 2px 8px;
+        height: 26px;
+    }
+
+    /* Индикатор загрузки */
+    #loadingIndicator {
+        position: fixed;
+        top: 10px;
+        right: 10px;
+        z-index: 2000;
+        display: none;
+    }
+    #loadingIndicator.show {
+        display: block;
+    }
+
+.table-responsive {
+    max-height: calc(100vh - 120px);
+    overflow-y: auto;
+}
+
+#defectTable thead th { position: sticky; }
+
+#defectTable thead tr#tableHeadRow th {
+    top: 0;      /* названия столбцов */
+    z-index: 12;
+}
+#defectTable thead tr#tableFilterRow th {
+    top: 48px;   /* поля поиска — сразу под заголовками */
+    z-index: 11;
+}
+
+    /* -------- Мини-навигация по фото в ячейке -------- */
+    .thumb-wrapper {
+        position: relative;
+        display: inline-block;
+        width: 190px;
+        height: 120px;
+    }
+    .thumb-wrapper img {
+        width: 120px;
+        height: 120px;
+        object-fit: cover;
+        cursor: pointer;
+    }
+    .thumb-wrapper .thumb-nav {
+        position: absolute;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 26px;
+        height: 26px;
+        padding: 0;
+        line-height: 1;
+        font-size: 16px;
+        border-radius: 50%;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        opacity: 0.9;
+    }
+    .thumb-wrapper .thumb-prev { left: 2px; }
+    .thumb-wrapper .thumb-next { right: 2px; }
+    .thumb-wrapper .thumb-counter {
+        position: absolute;
+        bottom: 2px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(0,0,0,0.6);
+        color: #fff;
+        font-size: 11px;
+        padding: 1px 6px;
+        border-radius: 8px;
+        display: none;
+        pointer-events: none;
+    }
+    .thumb-wrapper .thumb-delete {
+        position: absolute;
+        top: 2px;
+        right: 2px;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        line-height: 1;
+        font-size: 12px;
+        border-radius: 50%;
+        display: none;
+        align-items: center;
+        justify-content: center;
+    }
+    /* Показываем управление при наведении */
+    .thumb-wrapper:hover .thumb-nav,
+    .thumb-wrapper:hover .thumb-counter,
+    .thumb-wrapper:hover .thumb-delete {
+        display: inline-flex;
+    }
+    /* Если фото больше одного — счётчик видим всегда (подсказка, что можно листать) */
+    .thumb-wrapper.multi .thumb-counter {
+        display: block;
+    }
+</style>
+
+</head>
+<body class="bg-light p-3">
+
+<div id="loadingIndicator" class="spinner-border text-primary" role="status">
+    <span class="visually-hidden">Загрузка...</span>
+</div>
+
+<div class="container-fluid">
+    <!-- Toolbar -->
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+        <a href="{% url 'export-excel' %}" id="exportLink" class="btn btn-success btn-sm">📥 Экспорт в XLSX</a>
+        <button class="btn btn-secondary btn-sm" onclick="location.reload()">🔄 Обновить</button>
+        <button class="btn btn-success btn-sm" onclick="addRow()">➕ Добавить строку</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteRow()">🗑 Удалить строку</button>
+        <button class="btn btn-warning btn-sm" onclick="uploadPhotoForSelected()">📷 Загрузить фото</button>
+        <button class="btn btn-warning btn-sm" onclick="previewPhotosForSelected()">🔍 Предпросмотр фото</button>
+        <button class="btn btn-outline-secondary btn-sm" id="clearFiltersBtn" title="Сбросить все фильтры">✖ Сбросить фильтры</button>
+    </div>
+
+    <!-- Таблица -->
+    <div class="card shadow-sm">
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table id="defectTable" class="table table-bordered table-hover table-sm align-middle mb-0">
+                    <thead class="table-secondary">
+                        <tr id="tableHeadRow"></tr>
+                        <tr id="tableFilterRow" class="filter-row"></tr>
+                    </thead>
+                    <tbody id="tableBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Модальное окно загрузки -->
+<div class="modal fade" id="uploadModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Загрузка фото для дефекта <span id="upload-defect-id" class="badge bg-secondary"></span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+            </div>
+            <div class="modal-body">
+                <div id="dropzoneArea" class="border border-2 border-secondary border-dashed rounded-3 p-5 text-center bg-light" style="cursor: pointer; border-style: dashed !important;">
+                    <p class="mb-2">📁 Перетащите фото сюда или нажмите для выбора</p>
+                    <input type="file" id="fileInput" accept="image/*" multiple class="d-none">
+                    <small class="text-muted">Поддерживаются изображения до 10 МБ</small>
+                </div>
+                <div id="uploadProgress" class="mt-2"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Закрыть</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Lightbox -->
+<div class="modal fade" id="lightboxModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-xl">
+        <div class="modal-content bg-dark">
+            <div class="modal-header border-0">
+                <span class="text-white" id="lightboxCounter"></span>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+            </div>
+            <div class="modal-body d-flex justify-content-center align-items-center position-relative p-0">
+                <button class="btn btn-dark position-absolute start-0 top-50 translate-middle-y ms-2" id="lightboxPrev" style="font-size: 32px; line-height: 1;">‹</button>
+                <img id="lightboxImage" src="" alt="Фото дефекта" class="img-fluid" style="max-height: 80vh; object-fit: contain;">
+                <button class="btn btn-dark position-absolute end-0 top-50 translate-middle-y me-2" id="lightboxNext" style="font-size: 32px; line-height: 1;">›</button>
+            </div>
+            <div class="modal-footer border-0 justify-content-between">
+                <button type="button" class="btn btn-outline-light btn-sm" id="lightboxDeleteBtn">🗑 Удалить фото</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Закрыть</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    // ================================================================
+    // 1. Данные из Django
+    // ================================================================
+    let rawData = {{ defects_json|safe }};
+    let activeFilters = {{ active_filters_json|safe }};
+
+    // ================================================================
+    // 2. Колонки
+    // ================================================================
+    const columns = [
+        { title: 'Ном',             name: 'problem_numb',     type: 'text',     width: 40,  filterable: true,  filterType: 'text' },
+        { title: 'Модель',          name: 'model_name',       type: 'text',     width: 40, filterable: true,  filterType: 'text' },
+        { title: 'Департамент',     name: 'department',       type: 'text',     width: 100, filterable: true,  filterType: 'text' },
+
+        { title: 'Описание',        name: 'description',      type: 'text',     width: 200, filterable: true,  filterType: 'text' },
+        { title: 'Фото',            name: 'images',           type: 'image',    width: 200,  filterable: false },
+        { title: 'Контр меры',      name: 'counter_measures', type: 'text',     width: 320, filterable: true,  filterType: 'text' },
+        { title: 'Дата внедрения',  name: 'cm_apply_date',    type: 'text',     width: 120, filterable: true,  filterType: 'date' },
+
+        { title: 'Статус',          name: 'status',           type: 'dropdown', source: ['Открыто', 'Закрыто'], width: 100, filterable: true, filterType: 'select' },
+        { title: 'Ответственный',   name: 'responsible',      type: 'text',     width: 120, filterable: true,  filterType: 'text' },
+        { title: 'Всего',           name: 'total',            type: 'numeric',  width: 20,  filterable: false },
+    ];
+
+    // ================================================================
+    // 3. Состояние
+    // ================================================================
+    let selectedRowIndex = null;
+    let currentDefectIdForUpload = null;
+    let currentImagesForLightbox = [];
+    let currentLightboxIndex = 0;
+    let uploadModalInstance = null;
+    let lightboxModalInstance = null;
+
+    let filterDebounceTimer = null;
+    let currentFilterAbortController = null;
+
+    const filterInputs = {};
+    let bodyCellRefs = [];
+
+    // Текущий индекс фото, отображаемого в ячейке (по rowIndex)
+    const rowImageIndex = {}; // { [rowIndex]: number }
+
+    // ================================================================
+    // 4. Построение шапки
+    // ================================================================
+    function buildTable() {
+        const headRow = document.getElementById('tableHeadRow');
+        headRow.innerHTML = '';
+        columns.forEach(col => {
+            const th = document.createElement('th');
+            th.textContent = col.title;
+            th.style.minWidth = col.width + 'px';
+            th.classList.add('text-nowrap');
+            headRow.appendChild(th);
+        });
+
+        buildFilterRow();
+        renderBody();
+        updateExportLink();
+    }
+
+    function buildFilterRow() {
+        const filterRow = document.getElementById('tableFilterRow');
+        filterRow.innerHTML = '';
+        Object.keys(filterInputs).forEach(k => delete filterInputs[k]);
+
+        columns.forEach(col => {
+            const th = document.createElement('th');
+            th.classList.add('text-nowrap');
+
+            if (!col.filterable) {
+                th.innerHTML = '&nbsp;';
+                filterRow.appendChild(th);
+                return;
+            }
+
+            const currentValue = activeFilters[col.name] || '';
+
+            if (col.filterType === 'select') {
+                const select = document.createElement('select');
+                select.className = 'form-select form-select-sm';
+                select.dataset.field = col.name;
+
+                const emptyOpt = document.createElement('option');
+                emptyOpt.value = '';
+                emptyOpt.textContent = 'Все';
+                select.appendChild(emptyOpt);
+
+                (col.source || []).forEach(opt => {
+                    const option = document.createElement('option');
+                    option.value = opt;
+                    option.textContent = opt;
+                    if (opt === currentValue) option.selected = true;
+                    select.appendChild(option);
+                });
+
+                select.addEventListener('change', (e) => {
+                    scheduleFilterChange(col.name, e.target.value);
+                });
+                select.addEventListener('click', (e) => e.stopPropagation());
+                th.appendChild(select);
+                filterInputs[col.name] = { el: select };
+            } else {
+                const input = document.createElement('input');
+                input.type = col.filterType === 'date' ? 'date' : 'text';
+                input.className = 'form-control form-control-sm';
+                input.placeholder = 'Поиск...';
+                input.value = currentValue;
+                input.dataset.field = col.name;
+
+                input.addEventListener('input', (e) => {
+                    scheduleFilterChange(col.name, e.target.value);
+                });
+                input.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        clearTimeout(filterDebounceTimer);
+                        applyFilterChange(col.name, e.target.value);
+                    }
+                });
+                input.addEventListener('click', (e) => e.stopPropagation());
+                th.appendChild(input);
+                filterInputs[col.name] = { el: input };
+            }
+
+            filterRow.appendChild(th);
+        });
+    }
+
+    // ================================================================
+    // 5. Фильтрация
+    // ================================================================
+    function scheduleFilterChange(fieldName, value) {
+        clearTimeout(filterDebounceTimer);
+        filterDebounceTimer = setTimeout(() => {
+            applyFilterChange(fieldName, value);
+        }, 500);
+    }
+
+    function applyFilterChange(fieldName, value) {
+        value = (value || '').trim();
+        if (value) {
+            activeFilters[fieldName] = value;
+        } else {
+            delete activeFilters[fieldName];
+        }
+
+        const url = new URL(window.location.href);
+        url.search = '';
+        if (Object.keys(activeFilters).length > 0) {
+            url.searchParams.set('filter', JSON.stringify(activeFilters));
+        }
+        window.history.replaceState({}, '', url.toString());
+
+        reloadData();
+    }
+
+    async function reloadData() {
+        if (currentFilterAbortController) {
+            currentFilterAbortController.abort();
+        }
+        currentFilterAbortController = new AbortController();
+
+        const url = new URL('/api/problems/', window.location.origin);
+        if (Object.keys(activeFilters).length > 0) {
+            url.searchParams.set('filter', JSON.stringify(activeFilters));
+        }
+
+        showLoading(true);
+        try {
+            const res = await fetch(url.toString(), {
+                headers: { 'Accept': 'application/json' },
+                signal: currentFilterAbortController.signal,
+            });
+            if (!res.ok) throw new Error('API not available: ' + res.status);
+            const data = await res.json();
+            rawData = data.rows || [];
+            selectedRowIndex = null;
+            // сбрасываем индексы фото — данные другие
+            Object.keys(rowImageIndex).forEach(k => delete rowImageIndex[k]);
+            renderBody();
+            updateExportLink();
+        } catch (err) {
+            if (err.name === 'AbortError') return;
+            console.error('AJAX-фильтрация недоступна:', err);
+            showToast('Не удалось обновить данные. Проверьте соединение.', 'warning');
+        } finally {
+            showLoading(false);
+            currentFilterAbortController = null;
+        }
+    }
+
+    function updateExportLink() {
+        const link = document.getElementById('exportLink');
+        if (!link) return;
+        let href = link.getAttribute('href').split('?')[0];
+        if (Object.keys(activeFilters).length > 0) {
+            href += '?filter=' + encodeURIComponent(JSON.stringify(activeFilters));
+        }
+        link.setAttribute('href', href);
+    }
+
+    document.getElementById('clearFiltersBtn').addEventListener('click', () => {
+        activeFilters = {};
+        Object.values(filterInputs).forEach(({ el }) => {
+            el.value = '';
+        });
+        window.history.replaceState({}, '', window.location.pathname);
+        reloadData();
+    });
+
+    // ================================================================
+    // 6. Рендер ячейки "Фото"
+    // ================================================================
+
+    /**
+     * Строит DOM ячейки "Фото" с навигацией ‹ › и счётчиком.
+     * @param {object} row        — элемент rawData
+     * @param {number} rowIndex   — индекс строки в rawData (для rowImageIndex)
+     * @returns {HTMLElement}
+     */
+    function buildImageCell(row, rowIndex) {
+        const td = document.createElement('td');
+        td.classList.add('align-middle');
+
+        const images = (row.images || []).filter(img => img && img.url);
+
+        if (images.length === 0) {
+            const placeholder = document.createElement('span');
+            placeholder.className = 'd-inline-flex align-items-center justify-content-center bg-light border rounded text-muted';
+            placeholder.style.width = '190px';
+            placeholder.style.height = '120px';
+            placeholder.style.fontSize = '12px';
+            placeholder.textContent = '—';
+            td.appendChild(placeholder);
+            return td;
+        }
+
+        // нормализуем текущий индекс
+        let idx = rowImageIndex[rowIndex];
+        if (typeof idx !== 'number' || idx < 0 || idx >= images.length) {
+            idx = 0;
+            rowImageIndex[rowIndex] = 0;
+        }
+
+        const wrapper = document.createElement('div');
+        wrapper.className = 'thumb-wrapper' + (images.length > 1 ? ' multi' : '');
+
+        const img = document.createElement('img');
+        img.src = images[idx].url;
+        img.alt = 'Фото';
+        img.title = 'Нажмите для просмотра всех фото';
+        img.className = 'rounded border';
+        img.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openLightbox(images, idx);
+        });
+        wrapper.appendChild(img);
+
+        // счётчик
+        const counter = document.createElement('span');
+        counter.className = 'thumb-counter';
+        counter.textContent = `${idx + 1}/${images.length}`;
+        wrapper.appendChild(counter);
+
+        // стрелки (только если фото > 1)
+        if (images.length > 1) {
+            const prev = document.createElement('button');
+            prev.type = 'button';
+            prev.className = 'btn btn-dark thumb-nav thumb-prev';
+            prev.textContent = '‹';
+            prev.title = 'Предыдущее фото';
+            prev.addEventListener('click', (e) => {
+                e.stopPropagation();
+                shiftRowImage(rowIndex, -1);
+            });
+            wrapper.appendChild(prev);
+
+            const next = document.createElement('button');
+            next.type = 'button';
+            next.className = 'btn btn-dark thumb-nav thumb-next';
+            next.textContent = '›';
+            next.title = 'Следующее фото';
+            next.addEventListener('click', (e) => {
+                e.stopPropagation();
+                shiftRowImage(rowIndex, +1);
+            });
+            wrapper.appendChild(next);
+        }
+
+        // удаление
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn btn-danger thumb-delete';
+        delBtn.textContent = '✕';
+        delBtn.title = 'Удалить это фото';
+        delBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const cur = images[rowImageIndex[rowIndex] || 0];
+            if (cur) deleteImageById(cur.id);
+        });
+        wrapper.appendChild(delBtn);
+
+        td.appendChild(wrapper);
+        return td;
+    }
+
+    /** Сдвигает индекс фото в ячейке и перерисовывает только её. */
+    function shiftRowImage(rowIndex, delta) {
+        const row = rawData[rowIndex];
+        if (!row) return;
+        const images = (row.images || []).filter(img => img && img.url);
+        if (images.length < 2) return;
+
+        let idx = rowImageIndex[rowIndex] || 0;
+        idx = (idx + delta + images.length) % images.length;
+        rowImageIndex[rowIndex] = idx;
+
+        refreshRowImages(rowIndex);
+    }
+
+    /** Перерисовывает только ячейку "Фото" в строке rowIndex. */
+    function refreshRowImages(rowIndex) {
+        const ref = bodyCellRefs[rowIndex];
+        if (!ref) return;
+        const row = rawData[rowIndex];
+        if (!row) return;
+
+        // Находим существующую td для колонки images
+        const oldCell = ref.cells['images'] ? ref.cells['images'].parentElement : null;
+        if (!oldCell) return;
+
+        const newTd = buildImageCell(row, rowIndex);
+
+        // Копируем ссылки на элементы обратно в ref
+        ref.cells['images'] = newTd.querySelector('img') || newTd.querySelector('span');
+
+        oldCell.replaceWith(newTd);
+    }
+
+    // ================================================================
+    // 7. Рендер тела таблицы
+    // ================================================================
+    function renderBody() {
+        const tbody = document.getElementById('tableBody');
+        tbody.innerHTML = '';
+        bodyCellRefs = [];
+
+        if (rawData.length === 0) {
+            const tr = document.createElement('tr');
+            const td = document.createElement('td');
+            td.colSpan = columns.length;
+            td.className = 'text-center text-muted py-4';
+            td.textContent = 'Нет данных по текущим фильтрам';
+            tr.appendChild(td);
+            tbody.appendChild(tr);
+            return;
+        }
+
+        rawData.forEach((row, rowIndex) => {
+            const tr = document.createElement('tr');
+            tr.dataset.rowIndex = rowIndex;
+            tr.style.cursor = 'pointer';
+
+            if (selectedRowIndex === rowIndex) {
+                tr.classList.add('table-primary');
+            }
+
+            tr.addEventListener('click', () => {
+                selectedRowIndex = rowIndex;
+                updateRowHighlight();
+            });
+
+            const cellRefs = { rowId: row.id, cells: {} };
+
+            columns.forEach((col) => {
+                if (col.name === 'images') {
+                    const td = buildImageCell(row, rowIndex);
+                    cellRefs.cells['images'] = td.querySelector('img') || td.querySelector('span');
+                    tr.appendChild(td);
+                    return;
+                }
+
+                const td = document.createElement('td');
+                const value = row[col.name] !== undefined ? row[col.name] : '';
+                td.classList.add('align-middle');
+
+                if (col.type === 'dropdown') {
+                    const select = document.createElement('select');
+                    select.className = 'form-select form-select-sm';
+                    select.style.width = '100px';
+                    (col.source || []).forEach(opt => {
+                        const option = document.createElement('option');
+                        option.value = opt;
+                        option.textContent = opt;
+                        if (opt === value) option.selected = true;
+                        select.appendChild(option);
+                    });
+                    select.addEventListener('change', (e) => {
+                        e.stopPropagation();
+                        updateCell(rowIndex, col.name, e.target.value);
+                    });
+                    select.addEventListener('click', (e) => e.stopPropagation());
+                    td.appendChild(select);
+                    cellRefs.cells[col.name] = select;
+                } else {
+                    const textarea = document.createElement('textarea');
+                    textarea.value = value;
+
+                    textarea.addEventListener('blur', (e) => {
+                        const newVal = e.target.value.trim();
+                        if (newVal !== String(value)) {
+                            updateCell(rowIndex, col.name, newVal);
+                        }
+                    });
+
+                    textarea.addEventListener('keydown', (e) => {
+                        if (e.key === 'Enter') {
+                            const hasModifier = e.altKey || e.ctrlKey || e.metaKey || e.shiftKey;
+                            if (hasModifier) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                document.execCommand('insertText', false, '\n');
+                            } else {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                textarea.blur();
+                            }
+                        }
+                    });
+
+                    textarea.addEventListener('click', (e) => e.stopPropagation());
+                    td.appendChild(textarea);
+                    cellRefs.cells[col.name] = textarea;
+                }
+
+                tr.appendChild(td);
+            });
+
+            tbody.appendChild(tr);
+            bodyCellRefs.push(cellRefs);
+        });
+
+        updateRowHighlight();
+    }
+
+    function updateRowHighlight() {
+        const rows = document.querySelectorAll('#tableBody tr');
+        rows.forEach((tr, idx) => {
+            if (idx === selectedRowIndex) {
+                tr.classList.add('table-primary');
+            } else {
+                tr.classList.remove('table-primary');
+            }
+        });
+    }
+
+    // ================================================================
+    // 8. API
+    // ================================================================
+    function getCookie(name) {
+        let cookieValue = null;
+        if (document.cookie && document.cookie !== '') {
+            const cookies = document.cookie.split(';');
+            for (let i = 0; i < cookies.length; i++) {
+                const cookie = cookies[i].trim();
+                if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    }
+
+    async function updateCell(rowIndex, fieldName, value) {
+        const rawRow = rawData[rowIndex];
+        if (!rawRow || !rawRow.id) return;
+        rawRow[fieldName] = value;
+
+        try {
+            const res = await fetch('/api/update-cell/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCookie('csrftoken')
+                },
+                body: JSON.stringify({ id: rawRow.id, field: fieldName, value: value })
+            });
+            const data = await res.json();
+            if (data.status !== 'ok') {
+                console.error('Ошибка сохранения', data);
+                showToast('Не удалось сохранить изменение: ' + (data.message || ''), 'danger');
+            }
+        } catch (err) {
+            console.error(err);
+            showToast('Ошибка сети при сохранении ячейки', 'danger');
+        }
+    }
+
+    async function addRow() {
+        try {
+            const res = await fetch('/api/add-row/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCookie('csrftoken')
+                },
+                body: JSON.stringify({})
+            });
+            const data = await res.json();
+            if (data.status !== 'ok') {
+                showToast('Ошибка: ' + (data.message || 'не удалось создать строку'), 'danger');
+                return;
+            }
+            rawData.push(data.row);
+            selectedRowIndex = rawData.length - 1;
+            renderBody();
+        } catch (err) {
+            console.error(err);
+            showToast('Ошибка сети при создании строки', 'danger');
+        }
+    }
+
+    async function deleteRow() {
+        if (selectedRowIndex === null || selectedRowIndex < 0 || selectedRowIndex >= rawData.length) {
+            showToast('Сначала выберите строку в таблице', 'warning');
+            return;
+        }
+        const rawRow = rawData[selectedRowIndex];
+        if (!rawRow || !rawRow.id) return;
+        if (!confirm('Удалить выбранную строку?')) return;
+
+        try {
+            const res = await fetch(`/api/delete-row/${rawRow.id}/`, {
+                method: 'DELETE',
+                headers: { 'X-CSRFToken': getCookie('csrftoken') }
+            });
+            const data = await res.json();
+            if (data.status === 'ok') {
+                rawData.splice(selectedRowIndex, 1);
+                delete rowImageIndex[selectedRowIndex];
+                selectedRowIndex = null;
+                renderBody();
+            } else {
+                showToast('Ошибка удаления: ' + (data.message || ''), 'danger');
+            }
+        } catch (err) {
+            console.error(err);
+            showToast('Ошибка сети при удалении строки', 'danger');
+        }
+    }
+
+    // ================================================================
+    // 9. Загрузка фото
+    // ================================================================
+    function uploadPhotoForSelected() {
+        if (selectedRowIndex === null || selectedRowIndex < 0 || selectedRowIndex >= rawData.length) {
+            showToast('Сначала выберите строку в таблице', 'warning');
+            return;
+        }
+        const rawRow = rawData[selectedRowIndex];
+        if (rawRow && rawRow.id) {
+            openUploadModal(rawRow.id);
+        } else {
+            showToast('Строка ещё не сохранена на сервере', 'warning');
+        }
+    }
+
+    function openUploadModal(defectId) {
+        currentDefectIdForUpload = defectId;
+        document.getElementById('upload-defect-id').textContent = defectId;
+        document.getElementById('uploadProgress').innerHTML = '';
+        document.getElementById('fileInput').value = '';
+
+        const dropzone = document.getElementById('dropzoneArea');
+        const fileInput = document.getElementById('fileInput');
+
+        dropzone.onclick = () => fileInput.click();
+        fileInput.onchange = (e) => {
+            if (e.target.files.length > 0) uploadFiles(e.target.files);
+        };
+
+        dropzone.ondragover = (e) => {
+            e.preventDefault();
+            dropzone.classList.add('bg-white', 'border-primary');
+        };
+        dropzone.ondragleave = () => {
+            dropzone.classList.remove('bg-white', 'border-primary');
+        };
+        dropzone.ondrop = (e) => {
+            e.preventDefault();
+            dropzone.classList.remove('bg-white', 'border-primary');
+            if (e.dataTransfer.files.length > 0) uploadFiles(e.dataTransfer.files);
+        };
+
+        if (!uploadModalInstance) {
+            uploadModalInstance = new bootstrap.Modal(document.getElementById('uploadModal'));
+        }
+        uploadModalInstance.show();
+    }
+
+    async function uploadFiles(files) {
+        const progressDiv = document.getElementById('uploadProgress');
+        progressDiv.innerHTML = '<div class="spinner-border spinner-border-sm text-primary me-2" role="status"></div> Загрузка...';
+
+        const formData = new FormData();
+        for (let i = 0; i < files.length; i++) {
+            formData.append('file', files[i]);
+        }
+
+        try {
+            const res = await fetch(`/api/upload-images/${currentDefectIdForUpload}/`, {
+                method: 'POST',
+                headers: { 'X-CSRFToken': getCookie('csrftoken') },
+                body: formData
+            });
+            const data = await res.json();
+            if (data.images) {
+                const targetIndex = rawData.findIndex(r => r.id === currentDefectIdForUpload);
+                if (targetIndex !== -1) {
+                    rawData[targetIndex].images = (rawData[targetIndex].images || []).concat(data.images);
+                    refreshRowImages(targetIndex);
+                }
+                progressDiv.innerHTML = '<span class="text-success">✅ Фото загружено</span>';
+                setTimeout(() => {
+                    if (uploadModalInstance) uploadModalInstance.hide();
+                }, 800);
+            } else {
+                progressDiv.innerHTML = '<span class="text-danger">❌ Ошибка: ' + (data.message || 'неизвестно') + '</span>';
+            }
+        } catch (err) {
+            console.error(err);
+            progressDiv.innerHTML = '<span class="text-danger">❌ Ошибка сети</span>';
+        }
+    }
+
+    // ================================================================
+    // 10. Удаление изображения
+    // ================================================================
+    async function deleteImageById(imageId) {
+        if (!imageId) return false;
+        if (!confirm('Удалить это фото? Действие необратимо.')) return false;
+
+        try {
+            const res = await fetch(`/api/images/${imageId}/`, {
+                method: 'DELETE',
+                headers: { 'X-CSRFToken': getCookie('csrftoken') }
+            });
+            const data = await res.json().catch(() => ({}));
+            if (data.status !== 'ok') {
+                showToast('Ошибка удаления: ' + (data.message || 'неизвестно'), 'danger');
+                return false;
+            }
+        } catch (err) {
+            console.error(err);
+            showToast('Ошибка сети при удалении фото', 'danger');
+            return false;
+        }
+
+        // 1) lightbox-состояние
+        const lbIdx = currentImagesForLightbox.findIndex(im => im && im.id === imageId);
+        if (lbIdx !== -1) {
+            currentImagesForLightbox.splice(lbIdx, 1);
+            if (currentLightboxIndex >= currentImagesForLightbox.length) {
+                currentLightboxIndex = Math.max(0, currentImagesForLightbox.length - 1);
+            }
+        }
+
+        // 2) rawData + ячейка
+        const rowIndex = rawData.findIndex(r =>
+            (r.images || []).some(im => im.id === imageId)
+        );
+        if (rowIndex !== -1) {
+            rawData[rowIndex].images = (rawData[rowIndex].images || [])
+                .filter(im => im.id !== imageId);
+
+            // корректируем индекс текущего фото в ячейке
+            const images = rawData[rowIndex].images.filter(im => im && im.url);
+            if ((rowImageIndex[rowIndex] || 0) >= images.length) {
+                rowImageIndex[rowIndex] = Math.max(0, images.length - 1);
+            }
+
+            refreshRowImages(rowIndex);
+        }
+
+        // 3) lightbox, если открыт
+        const modalEl = document.getElementById('lightboxModal');
+        if (modalEl && modalEl.classList.contains('show')) {
+            if (currentImagesForLightbox.length === 0) {
+                if (lightboxModalInstance) lightboxModalInstance.hide();
+            } else {
+                updateLightboxImage();
+            }
+        }
+
+        showToast('Фото удалено', 'success');
+        return true;
+    }
+
+    document.getElementById('lightboxDeleteBtn').addEventListener('click', async () => {
+        const img = currentImagesForLightbox[currentLightboxIndex];
+        if (!img || !img.id) return;
+        await deleteImageById(img.id);
+    });
+
+    // ================================================================
+    // 11. Lightbox
+    // ================================================================
+    function previewPhotosForSelected() {
+        if (selectedRowIndex === null || selectedRowIndex < 0 || selectedRowIndex >= rawData.length) {
+            showToast('Сначала выберите строку в таблице', 'warning');
+            return;
+        }
+        const rawRow = rawData[selectedRowIndex];
+        const images = (rawRow && rawRow.images || []).filter(img => img && img.url);
+        if (images.length > 0) {
+            const startIdx = rowImageIndex[selectedRowIndex] || 0;
+            openLightbox(images, startIdx);
+        } else {
+            showToast('У этой строки нет фото', 'warning');
+        }
+    }
+
+    function openLightbox(images, startIndex) {
+        const safeImages = (images || []).filter(img => img && img.url);
+        if (safeImages.length === 0) return;
+
+        currentImagesForLightbox = safeImages;
+        currentLightboxIndex = Math.min(startIndex || 0, safeImages.length - 1);
+
+        updateLightboxImage();
+
+        document.getElementById('lightboxPrev').onclick = () => {
+            currentLightboxIndex = (currentLightboxIndex - 1 + currentImagesForLightbox.length) % currentImagesForLightbox.length;
+            updateLightboxImage();
+        };
+        document.getElementById('lightboxNext').onclick = () => {
+            currentLightboxIndex = (currentLightboxIndex + 1) % currentImagesForLightbox.length;
+            updateLightboxImage();
+        };
+
+        if (!lightboxModalInstance) {
+            lightboxModalInstance = new bootstrap.Modal(document.getElementById('lightboxModal'));
+        }
+        lightboxModalInstance.show();
+    }
+
+    function updateLightboxImage() {
+        const imgEl = document.getElementById('lightboxImage');
+        const counterEl = document.getElementById('lightboxCounter');
+        const deleteBtn = document.getElementById('lightboxDeleteBtn');
+        const img = currentImagesForLightbox[currentLightboxIndex];
+
+        if (img) {
+            imgEl.src = img.url;
+            counterEl.textContent = `${currentLightboxIndex + 1} / ${currentImagesForLightbox.length}`;
+            if (deleteBtn) deleteBtn.disabled = false;
+        } else {
+            imgEl.src = '';
+            counterEl.textContent = '';
+            if (deleteBtn) deleteBtn.disabled = true;
+        }
+    }
+
+    document.addEventListener('keydown', (e) => {
+        const modalEl = document.getElementById('lightboxModal');
+        if (modalEl.classList.contains('show')) {
+            if (e.key === 'ArrowLeft') {
+                document.getElementById('lightboxPrev').click();
+            } else if (e.key === 'ArrowRight') {
+                document.getElementById('lightboxNext').click();
+            }
+        }
+    });
+
+    // ================================================================
+    // 12. Вспомогательное
+    // ================================================================
+    function showLoading(show) {
+        const el = document.getElementById('loadingIndicator');
+        if (el) el.classList.toggle('show', show);
+    }
+
+    function showToast(message, type = 'info') {
+        let container = document.getElementById('toastContainer');
+        if (!container) {
+            container = document.createElement('div');
+            container.id = 'toastContainer';
+            container.style.position = 'fixed';
+            container.style.bottom = '20px';
+            container.style.right = '20px';
+            container.style.zIndex = '3000';
+            container.style.display = 'flex';
+            container.style.flexDirection = 'column';
+            container.style.gap = '8px';
+            document.body.appendChild(container);
+        }
+        const toast = document.createElement('div');
+        toast.className = `alert alert-${type} shadow-sm mb-0`;
+        toast.style.minWidth = '260px';
+        toast.textContent = message;
+        container.appendChild(toast);
+        setTimeout(() => {
+            toast.remove();
+        }, 3000);
+    }
+
+    // ================================================================
+    // 13. Инициализация
+    // ================================================================
+    buildTable();
+
+    window.addRow = addRow;
+    window.deleteRow = deleteRow;
+    window.uploadPhotoForSelected = uploadPhotoForSelected;
+    window.previewPhotosForSelected = previewPhotosForSelected;
+</script>
+</body>
+</html>
