@@ -13,3 +13,5 @@ et-xmlfile==1.1.0
 
 # --- Production WSGI server (опционально) ---
 gunicorn==22.0.0
+
+djangorestframework=3.18.3

@@ -3,21 +3,14 @@ from django.db import models
 from django.db import models
 from django.utils import timezone
 
-<<<<<<< HEAD
-
-
 
 class Problem(models.Model):
-=======
-class Defect(models.Model):
->>>>>>> 9c965e6 (init)
     STATUS_CHOICES = [
         ('open', 'Открыто'),
         ('closed', 'Закрыто'),
     ]
     
     # Поля из таблицы
-<<<<<<< HEAD
     problem_numb = models.CharField("Номер Проблемы", max_length=100, default = "")
     model_name = models.CharField("Модель", max_length=100, blank=True)
     department = models.CharField("Департамент", max_length=100, default="Сборка")
@@ -32,37 +25,8 @@ class Defect(models.Model):
     status = models.CharField("Статус", max_length=20, choices=STATUS_CHOICES, default='open')
     first_defect_date = models.DateTimeField("Дата первого дефекта", default=timezone.now)
 
-=======
-    department = models.CharField("Департамент", max_length=100, default="Сборка")
-    defect_type = models.CharField("Дефект", max_length=100, default="НПС")
-    status = models.CharField("Статус", max_length=20, choices=STATUS_CHOICES, default='open')
-    line = models.CharField("Линия", max_length=50, blank=True)
-    post = models.CharField("Пост", max_length=50, blank=True)
-    model_name = models.CharField("Модель", max_length=100, blank=True)
-    description = models.TextField("Описание дефекта", blank=True)
-    counter_measures = models.TextField("Контр меры", blank=True)
-    responsible = models.CharField("Ответственный", max_length=100, blank=True)
-    first_defect_date = models.DateTimeField("Дата первого дефекта", default=timezone.now)
-    
-    # Числовые поля для недель
-    total = models.IntegerField("Всего", default=0)
-    prev_week = models.IntegerField("Предыдущая Неделя", default=0)
-    current_week = models.IntegerField("Текущая Неделя", default=0)
-    
-    # Дни недели (упрощенно как булевы или числа, можно расширить)
-    monday = models.IntegerField("Пн", default=0)
-    tuesday = models.IntegerField("Вт", default=0)
-    wednesday = models.IntegerField("Ср", default=0)
-    thursday = models.IntegerField("Чт", default=0)
-    friday = models.IntegerField("Пт", default=0)
-    
-    protection_check_week2 = models.CharField("Проверка защиты неделя 2", max_length=200, blank=True)
->>>>>>> 9c965e6 (init)
-
     def __str__(self):
         return f"№{self.id} {self.defect_type} - {self.line}"
-
-<<<<<<< HEAD
 
 
 class DefectRecord(models.Model):
@@ -241,10 +205,6 @@ class DefectRecord(models.Model):
 
 class DefectImage(models.Model):
     defect = models.ForeignKey(Problem, related_name='images', on_delete=models.CASCADE)
-=======
-class DefectImage(models.Model):
-    defect = models.ForeignKey(Defect, related_name='images', on_delete=models.CASCADE)
->>>>>>> 9c965e6 (init)
     image = models.ImageField(upload_to='defects/%Y/%m/%d/')
     uploaded_at = models.DateTimeField(auto_now_add=True)
 
